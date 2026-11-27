@@ -1,0 +1,4 @@
+test/**
+*.vsix
+dist/**
+.gitignore

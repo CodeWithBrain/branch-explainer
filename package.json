@@ -1,0 +1,159 @@
+{
+  "name": "branch-explainer",
+  "displayName": "Branch Explainer",
+  "description": "See what your branch changed compared with the main branch, get every change explained in simple words by your local Claude Code, and track how much of it you understand.",
+  "version": "0.7.0",
+  "publisher": "codewithbrain",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./extension.js",
+  "scripts": {
+    "test": "node --test"
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "branchExplainer",
+          "title": "Branch Explainer",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "branchExplainer": [
+        {
+          "type": "webview",
+          "id": "branchExplainer.panel",
+          "name": "My Branch"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "branchExplainer.next",
+        "title": "Branch Explainer: Next Change"
+      },
+      {
+        "command": "branchExplainer.nextFile",
+        "title": "Branch Explainer: Next File"
+      },
+      {
+        "command": "branchExplainer.explainFile",
+        "title": "Branch Explainer: Explain All Changes in This File"
+      },
+      {
+        "command": "branchExplainer.refresh",
+        "title": "Branch Explainer: Refresh"
+      },
+      {
+        "command": "branchExplainer.toggle",
+        "title": "Branch Explainer: Toggle Highlights"
+      }
+    ],
+    "configuration": {
+      "title": "Branch Explainer",
+      "properties": {
+        "branchExplainer.baseBranch": {
+          "type": "string",
+          "default": "",
+          "description": "Branch to compare with. Empty uses the first of origin/master, origin/main, master, main that exists."
+        },
+        "branchExplainer.language": {
+          "type": "string",
+          "default": "English",
+          "description": "Language of the explanations, e.g. English or Roman Urdu."
+        },
+        "branchExplainer.model": {
+          "type": "string",
+          "default": "claude-haiku-5-5",
+          "description": "Claude model for explanations. Defaults to Haiku 5.5, the lightest model, to keep token use low. Empty uses your Claude Code default."
+        },
+        "branchExplainer.claudePath": {
+          "type": "string",
+          "default": "",
+          "description": "Full path to the claude command. Empty finds it through your login shell."
+        },
+        "branchExplainer.ignore": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/dist/**",
+            "**/build/**",
+            "**/out/**",
+            "**/*.min.js",
+            "**/*.min.css",
+            "**/*.map",
+            "**/package-lock.json",
+            "**/yarn.lock",
+            "**/pnpm-lock.yaml",
+            "**/composer.lock"
+          ],
+          "description": "Generated files (git glob pathspecs) left out of the highlights, the file list and the meter; they are only counted. Add your project build output here, e.g. public/build/**."
+        },
+        "branchExplainer.localUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Your local dev site, e.g. http://localhost:3000. UI previews are taken from it. Empty turns UI previews off."
+        },
+        "branchExplainer.liveUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Your live site, e.g. https://example.com. Empty hides the Open live buttons."
+        },
+        "branchExplainer.chromePath": {
+          "type": "string",
+          "default": "",
+          "description": "Chrome or Chromium used for UI previews. Empty uses the usual install path for your OS."
+        },
+        "branchExplainer.previewPages": {
+          "type": "array",
+          "default": [],
+          "description": "Which page shows which files, for UI previews. Each entry maps a files glob to page paths on localUrl/liveUrl, e.g. { \"files\": \"src/components/Header/**\", \"pages\": [\"/\", \"/about\"] }.",
+          "items": {
+            "type": "object",
+            "required": [
+              "files",
+              "pages"
+            ],
+            "properties": {
+              "files": {
+                "type": "string",
+                "description": "Glob of repo paths, e.g. src/pages/search/**"
+              },
+              "pages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Page paths, e.g. /search"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CodeWithBrain/branch-explainer.git"
+  },
+  "keywords": [
+    "git",
+    "diff",
+    "branch",
+    "code review",
+    "claude",
+    "explain"
+  ]
+}
