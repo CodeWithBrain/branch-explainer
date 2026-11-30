@@ -28,8 +28,9 @@ Then in VS Code or Cursor: **Extensions → ⋯ → Install from VSIX…**, pick
 
 1. Open a git repository and check out your branch.
 2. The status bar shows the branch, how many files changed, `+added −removed` lines and your 🧠 %. Click it, or the 💡 icon in the activity bar, to open the **My Branch** panel.
-3. Press **🎯 Next change**. The file opens at the change, and the panel shows **About this file**, a mini diff and the explanation.
-4. Press **✅ Mark as understood**, then **🎯 Next change** or **⏭ Next file**.
+3. If everything on the branch is already committed, the panel opens on a start card: press **▶ Explain this branch**, or **🔀 Switch branch** to pick another one. Uncommitted files are marked ✏️ and listed first.
+4. Press **🎯 Next change**. The file opens at the change, and the panel shows **About this file**, a mini diff and the explanation.
+5. Press **✅ Mark as understood**, then **🎯 Next change** or **⏭ Next file**.
 
 Explanations and your marks are saved in `.git/branch-explainer.json` in your repo, which git never commits. Each change is explained once; the next time it opens instantly.
 
@@ -37,11 +38,11 @@ Explanations and your marks are saved in `.git/branch-explainer.json` in your re
 
 | Setting | Default | What it does |
 |---|---|---|
-| `branchExplainer.baseBranch` | first of `origin/master`, `origin/main`, `master`, `main` | Branch to compare with |
+| `branchExplainer.baseBranch` | the `master` or `main` (local or on any remote) your branch is closest to | Branch to compare with |
 | `branchExplainer.language` | `English` | Language of the explanations |
 | `branchExplainer.model` | `claude-haiku-5-5` | Claude model; the lightest one keeps token use low |
 | `branchExplainer.claudePath` | found through your login shell | Full path to `claude` if it is not found |
-| `branchExplainer.ignore` | build output, minified files, lock files | Generated files to leave out (git glob pathspecs) |
+| `branchExplainer.ignore` | build output, minified files, lock files, `*.md`, `*.css` | Files to leave out and never explain (git glob pathspecs) |
 | `branchExplainer.localUrl` | empty (previews off) | Your local dev site, e.g. `http://localhost:3000` |
 | `branchExplainer.liveUrl` | empty (no live buttons) | Your live site, e.g. `https://example.com` |
 | `branchExplainer.previewPages` | empty | Which page shows which files (see below) |

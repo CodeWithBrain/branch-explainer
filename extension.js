@@ -54,7 +54,7 @@ let selected = null;
 let view = null;
 
 const readStore = (storePath) => {
-  const empty = { explanations: {}, understood: {}, fileInfo: {} };
+  const empty = { explanations: {}, understood: {}, fileInfo: {}, started: {} };
   if (!fs.existsSync(storePath)) return empty;
   try {
     const data = JSON.parse(fs.readFileSync(storePath, "utf8"));
@@ -74,6 +74,16 @@ const meter = (repo) => {
   return { total: hunks.length, understood: hunks.filter(({ hunk }) => repo.store.understood[hunk.key]).length };
 };
 
+// A branch with nothing uncommitted opens on a start card until its owner starts it, so a
+// finished branch does not greet them with its old changes.
+const isStarted = (repo) => Boolean(repo.data && (repo.data.uncommitted || repo.store.started[repo.data.branch]));
+
+const startBranch = (repo) => {
+  repo.store.started[repo.data.branch] = true;
+  saveStore(repo);
+  render();
+};
+
 const find = (root, rel, key) => {
   const repo = repos.get(root);
   const file = repo?.data?.files.find((f) => f.rel === rel);
@@ -84,6 +94,7 @@ const find = (root, rel, key) => {
 const entryFor = (fsPath) => {
   for (const repo of repos.values()) {
     if (!repo.data || !fsPath.startsWith(repo.root + path.sep)) continue;
+    if (!isStarted(repo)) return null;
     const rel = path.relative(repo.root, fsPath).split(path.sep).join("/");
     const file = repo.data.files.find((f) => f.rel === rel);
     return file ? { repo, file } : null;
@@ -114,7 +125,7 @@ const updateStatus = () => {
   const pct = total ? Math.round((understood / total) * 100) : 100;
 
   statusItem.text = `$(git-branch) ${branch}  $(files) ${files.length}  +${added} −${removed}  🧠 ${pct}%`;
-  statusItem.tooltip = `Branch Explainer: ${files.length} files changed vs ${ref}${ignored ? ` (${ignored} generated files hidden)` : ""}. ${understood}/${total} changes understood. Click to open.`;
+  statusItem.tooltip = `Branch Explainer: ${files.length} files changed vs ${ref}${ignored ? ` (${ignored} skipped files hidden)` : ""}. ${understood}/${total} changes understood. Click to open.`;
   statusItem.command = "branchExplainer.panel.focus";
   statusItem.show();
 };
@@ -160,7 +171,11 @@ const postState = () => {
     return;
   }
 
-  const { files, branch, ref, ignored } = repo.data;
+  const { files, branch, ref, ignored, commits } = repo.data;
+  if (!isStarted(repo)) {
+    view.webview.postMessage({ type: "state", start: { branch, ref, ignored, commits, files: files.length } });
+    return;
+  }
   const { total, understood } = meter(repo);
   const sel = selected?.root === repo.root ? find(selected.root, selected.rel, selected.key) : null;
   const state = sel ? progress.get(sel.hunk.key) ?? {} : {};
@@ -183,6 +198,7 @@ const postState = () => {
       added: f.added,
       removed: f.removed,
       deleted: f.deleted,
+      uncommitted: f.uncommitted,
       hunks: f.hunks.length,
       understood: f.hunks.filter((h) => repo.store.understood[h.key]).length,
       active: sel?.file === f,
@@ -224,6 +240,10 @@ const reload = async (root) => {
     data.files.forEach((file) => file.hunks.forEach((hunk) => { hunk.key = sha1(`${file.rel}\n${hunk.text}`); }));
     repo.data = data;
     repo.error = null;
+    if (data.uncommitted && !repo.store.started[data.branch]) {
+      repo.store.started[data.branch] = true;
+      saveStore(repo);
+    }
   } catch (error) {
     repo.data = null;
     repo.error = `Could not load the branch: ${error.message}`;
@@ -398,6 +418,7 @@ const showHunk = async (root, rel, key) => {
 const nextHunk = () => {
   const repo = repos.get(currentRoot);
   if (!repo?.data) return;
+  if (!isStarted(repo)) startBranch(repo);
   const hunks = allHunks(repo);
   if (!hunks.length) {
     vscode.window.showInformationMessage("Branch Explainer: this branch has no changes.");
@@ -413,6 +434,7 @@ const nextFile = () => {
   const repo = repos.get(currentRoot);
   const files = repo?.data?.files.filter((f) => f.hunks.length) ?? [];
   if (!files.length) return;
+  if (!isStarted(repo)) startBranch(repo);
   const from = files.findIndex((f) => f.rel === selected?.rel);
   const next = files[(from + 1) % files.length];
   const target = next.hunks.find((h) => !repo.store.understood[h.key]) ?? next.hunks[0];
@@ -457,11 +479,19 @@ const openShot = () => {
   const found = selected && find(selected.root, selected.rel, selected.key);
   if (!found) return;
   const out = shotFile(path.dirname(found.repo.storePath), found.file);
-  if (fs.existsSync(out)) vscode.commands.executeCommand("vscode.open", vscode.Uri.file(out), { preview: false });
+  if (!fs.existsSync(out)) return;
+  vscode.commands
+    .executeCommand("vscode.open", vscode.Uri.file(out), { preview: false, viewColumn: vscode.ViewColumn.Beside })
+    .then(() => vscode.commands.executeCommand("workbench.action.toggleMaximizeEditorGroup"))
+    .then(undefined, () => {});
 };
 
 const onMessage = (message) => {
   if (message.type === "ready") postState();
+  if (message.type === "start" && repos.get(currentRoot)?.data) startBranch(repos.get(currentRoot));
+  if (message.type === "switch") {
+    vscode.commands.executeCommand("git.checkout").then(() => repos.forEach((_, root) => scheduleReload(root)), () => {});
+  }
   if (message.type === "live") vscode.env.openExternal(vscode.Uri.parse(config().get("liveUrl").replace(/\/$/, "") + message.path));
   if (message.type === "zoom") openShot();
   if (message.type === "next") nextHunk();

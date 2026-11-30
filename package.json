@@ -2,8 +2,11 @@
   "name": "branch-explainer",
   "displayName": "Branch Explainer",
   "description": "See what your branch changed compared with the main branch, get every change explained in simple words by your local Claude Code, and track how much of it you understand.",
-  "version": "0.7.0",
-  "publisher": "codewithbrain",
+  "version": "0.7.1",
+  "publisher": "CodeWithBrain",
+  "author": {
+    "name": "Muhammad Umer"
+  },
   "license": "MIT",
   "engines": {
     "vscode": "^1.80.0"
@@ -65,7 +68,7 @@
         "branchExplainer.baseBranch": {
           "type": "string",
           "default": "",
-          "description": "Branch to compare with. Empty uses the first of origin/master, origin/main, master, main that exists."
+          "description": "Branch to compare with. Empty picks the master or main branch (local or on any remote) that your branch is closest to, so a stale fork does not count old commits as yours."
         },
         "branchExplainer.language": {
           "type": "string",
@@ -97,9 +100,11 @@
             "**/package-lock.json",
             "**/yarn.lock",
             "**/pnpm-lock.yaml",
-            "**/composer.lock"
+            "**/composer.lock",
+            "**/*.md",
+            "**/*.css"
           ],
-          "description": "Generated files (git glob pathspecs) left out of the highlights, the file list and the meter; they are only counted. Add your project build output here, e.g. public/build/**."
+          "description": "Files (git glob pathspecs) left out of the highlights, the file list and the meter, and never explained; they are only counted. Defaults to build output, minified files, lock files, Markdown and CSS. Add your project build output here, e.g. public/build/**."
         },
         "branchExplainer.localUrl": {
           "type": "string",

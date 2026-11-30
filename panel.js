@@ -24,6 +24,8 @@ const css = `
   .card { padding: 12px; border-radius: 10px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-editorWidget-background); animation: pop 0.25s ease; }
   .card.done { border-color: var(--add); }
   .card.hint { text-align: center; opacity: 0.8; }
+  .card.start p { margin: 0; line-height: 1.5; }
+  .card.start button { flex: 1; }
   @keyframes pop { from { transform: scale(0.97); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   .card-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 11px; }
   .file { font-weight: 600; word-break: break-all; }
@@ -144,20 +146,35 @@ const script = `
       + "</div></section>";
   };
 
+  const startCard = (st) => {
+    const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+    const text = st.files
+      ? "✅ No uncommitted changes. Everything on this branch is committed. Start when you want to review it."
+      : "✅ This branch has no changes compared with " + esc(st.ref) + ".";
+    return '<section class="hero"><div class="branch">🌿 ' + esc(st.branch) + '</div><div class="vs">vs ' + esc(st.ref) + "</div>"
+      + '<div class="chips"><span class="chip">📄 ' + plural(st.files, "file") + '</span><span class="chip">🧾 ' + plural(st.commits, "commit") + "</span>"
+      + (st.ignored ? '<span class="chip muted">🏗 ' + st.ignored + " skipped files</span>" : "")
+      + "</div></section>"
+      + '<section class="card start"><p>' + text + '</p><div class="actions">'
+      + (st.files ? '<button class="primary" data-act="start">▶ Explain this branch</button>' : "")
+      + '<button data-act="switch">🔀 Switch branch</button></div></section>';
+  };
+
   const fileRow = (f) => {
     const done = f.hunks > 0 && f.understood === f.hunks;
     const name = f.rel.split("/").pop();
     const dir = f.rel.slice(0, f.rel.length - name.length);
     const icon = f.deleted ? "🗑" : done ? "✅" : f.understood ? "🟡" : "⚪";
-    const title = f.info ? f.rel + "\\n📄 " + tldrOf(f.info) : f.rel;
+    const title = (f.uncommitted ? "✏️ Uncommitted\\n" : "") + (f.info ? f.rel + "\\n📄 " + tldrOf(f.info) : f.rel);
     return '<div class="file-row ' + (f.active ? "active" : "") + '" data-act="open" data-rel="' + esc(f.rel) + '" title="' + esc(title) + '">'
-      + "<span>" + icon + '</span><span class="name">' + esc(name) + " <small>" + esc(dir) + "</small></span>"
+      + "<span>" + icon + '</span><span class="name">' + (f.uncommitted ? "✏️ " : "") + esc(name) + " <small>" + esc(dir) + "</small></span>"
       + '<span class="nums"><span class="add">+' + f.added + '</span> <span class="del">−' + f.removed + "</span></span></div>";
   };
 
   const render = (s) => {
     clearInterval(thinkingTimer);
     if (s.empty) { app.innerHTML = '<div class="empty">🌱 ' + esc(s.empty) + "</div>"; return; }
+    if (s.start) { app.innerHTML = startCard(s.start); return; }
     const t = s.totals;
     const pct = t.hunks ? Math.round((t.understood / t.hunks) * 100) : 100;
     const [, icon, label] = LEVELS.find(([min]) => pct >= min);
@@ -165,7 +182,7 @@ const script = `
       '<section class="hero"><div class="branch">🌿 ' + esc(s.branch) + '</div><div class="vs">vs ' + esc(s.ref) + "</div>"
       + '<div class="chips"><span class="chip">📄 ' + t.files + " files</span>"
       + '<span class="chip add">+' + t.added + '</span><span class="chip del">−' + t.removed + "</span>"
-      + (s.ignored ? '<span class="chip muted" title="Generated files (build output, minified files, lock files) are hidden">🏗 ' + s.ignored + " generated files</span>" : "")
+      + (s.ignored ? '<span class="chip muted" title="Skipped files (build output, lock files, Markdown, CSS) are hidden and not explained">🏗 ' + s.ignored + " skipped files</span>" : "")
       + "</div></section>"
       + '<section class="meter"><div class="meter-top"><span>' + icon + " " + label + "</span><b>" + pct + "%</b></div>"
       + '<div class="bar"><div class="fill" style="width:' + pct + '%"></div></div>'

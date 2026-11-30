@@ -17,13 +17,23 @@ const gitRoot = async (dir) => (await git(["rev-parse", "--show-toplevel"], dir)
 
 const gitDir = async (root) => (await git(["rev-parse", "--absolute-git-dir"], root)).trim();
 
+const BASE_REFS = ["refs/remotes/*/master", "refs/remotes/*/main", "refs/heads/master", "refs/heads/main"];
+
+const refRank = (ref) => (ref.startsWith("origin/") ? 0 : ref.startsWith("upstream/") ? 1 : ref.includes("/") ? 2 : 3);
+
+const commitsAhead = (root, ref) =>
+  git(["rev-list", "--count", `${ref}..HEAD`], root).then((out) => ({ ref, ahead: Number(out.trim()) }), () => null);
+
 const findBase = async (root, baseBranch) => {
-  const candidates = baseBranch ? [baseBranch] : ["origin/master", "origin/main", "master", "main"];
-  for (const ref of candidates) {
-    const found = await git(["rev-parse", "--verify", "--quiet", ref], root).then(() => true, () => false);
-    if (found) return ref;
+  if (baseBranch) {
+    if (!(await commitsAhead(root, baseBranch))) throw new Error(`${baseBranch} does not exist`);
+    return baseBranch;
   }
-  throw new Error(`none of ${candidates.join(", ")} exists`);
+  const refs = lines(await git(["for-each-ref", "--format=%(refname:short)", ...BASE_REFS], root));
+  const found = (await Promise.all(refs.map((ref) => commitsAhead(root, ref)))).filter(Boolean);
+  if (!found.length) throw new Error("no master or main branch found; set branchExplainer.baseBranch");
+  found.sort((a, b) => a.ahead - b.ahead || refRank(a.ref) - refRank(b.ref));
+  return found[0].ref;
 };
 
 const withRange = (hunk) => {
@@ -59,21 +69,27 @@ const loadBranch = async (root, { baseBranch, ignore }) => {
   const keep = ["--", ".", ...ignore.map((glob) => `:(exclude,glob)${glob}`)];
   const diff = ["diff", "--no-color", "--no-ext-diff", "--no-renames"];
 
-  const [allStat, diffText, allUntracked, keptUntracked] = await Promise.all([
+  const [allStat, diffText, allUntracked, keptUntracked, dirtyText, commits] = await Promise.all([
     git([...diff, "--numstat", base], root),
     git([...diff, "-U3", base, ...keep], root),
     git(["ls-files", "--others", "--exclude-standard"], root),
     git(["ls-files", "--others", "--exclude-standard", ...keep], root),
+    git(["diff", "--name-only", "--no-renames", "HEAD", ...keep], root).catch(() => ""),
+    git(["rev-list", "--count", `${base}..HEAD`], root),
   ]);
 
   const tracked = splitByFile(diffText).map(({ rel, deleted, text }) =>
     summarise(rel, deleted, parseDiff(text).map(withRange)),
   );
   const untracked = lines(keptUntracked).map((rel) => untrackedFile(root, rel));
-  const files = [...tracked, ...untracked].sort((a, b) => a.rel.localeCompare(b.rel));
+  const dirty = new Set([...lines(dirtyText), ...lines(keptUntracked)]);
+  const files = [...tracked, ...untracked]
+    .map((file) => ({ ...file, uncommitted: dirty.has(file.rel) }))
+    .sort((a, b) => b.uncommitted - a.uncommitted || a.rel.localeCompare(b.rel));
   const ignored = lines(allStat).length + lines(allUntracked).length - files.length;
+  const uncommitted = files.filter((file) => file.uncommitted).length;
 
-  return { branch, ref, base, files, ignored };
+  return { branch, ref, base, files, ignored, commits: Number(commits.trim()), uncommitted };
 };
 
 const fileAtBase = (root, base, rel) => git(["show", `${base}:${rel}`], root);

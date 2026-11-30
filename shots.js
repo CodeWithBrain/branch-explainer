@@ -64,10 +64,24 @@ const outlineScript = (classes, width) => `
     return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= ${width};
   });
   if (!el) return;
-  el.style.outline = "3px solid #F14B6A";
-  el.style.outlineOffset = "4px";
-  el.style.borderRadius = "4px";
-  el.scrollIntoView({ block: "center" });
+  // A separate fixed box, not an outline on the element: clip-path or overflow on the
+  // element or a parent would cut an outline off.
+  var box = document.createElement("div");
+  box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;border:3px solid #F14B6A;border-radius:8px;box-shadow:0 0 0 4px rgba(241,75,106,.25)";
+  document.body.appendChild(box);
+  var place = function () {
+    var r = el.getBoundingClientRect();
+    var left = Math.max(2, r.left - 6), right = Math.min(${width} - 2, r.right + 6);
+    box.style.left = left + "px";
+    box.style.top = (r.top - 6) + "px";
+    box.style.width = (right - left) + "px";
+    box.style.height = (r.height + 12) + "px";
+  };
+  var show = function () { el.scrollIntoView({ block: "center" }); place(); };
+  show();
+  window.addEventListener("load", show);
+  window.addEventListener("scroll", place, true);
+  setInterval(place, 100);
   document.documentElement.setAttribute("data-be-found", "1");
 })();
 </script>`;
