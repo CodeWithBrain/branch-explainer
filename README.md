@@ -16,13 +16,9 @@ A VS Code / Cursor extension that helps you understand your own branch before yo
 
 ## Install
 
-Download the `.vsix` from the [Releases](https://github.com/CodeWithBrain/branch-explainer/releases) page, or build it:
+Search for **Branch Explainer** in the Extensions view of VS Code and install it.
 
-```bash
-npx @vscode/vsce package
-```
-
-Then in VS Code or Cursor: **Extensions → ⋯ → Install from VSIX…**, pick the file, and run **Developer: Reload Window**.
+To run it from source instead, build it with `npx @vscode/vsce package`, then use **Extensions → ⋯ → Install from VSIX…** and run **Developer: Reload Window**.
 
 ## Use it
 
