@@ -6,6 +6,8 @@ const css = `
   .empty { padding: 24px 8px; text-align: center; opacity: 0.8; }
   .hero { padding: 12px; border-radius: 10px; background: linear-gradient(135deg, rgba(153, 0, 153, 0.25), rgba(14, 87, 242, 0.18)); }
   .branch { font-weight: 700; font-size: 14px; word-break: break-all; }
+  .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .hero-top button { font-size: 11px; padding: 2px 8px; white-space: nowrap; }
   .vs { opacity: 0.7; font-size: 11px; margin: 2px 0 8px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { padding: 2px 8px; border-radius: 999px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-size: 11px; }
@@ -26,6 +28,8 @@ const css = `
   .card.hint { text-align: center; opacity: 0.8; }
   .card.start p { margin: 0; line-height: 1.5; }
   .card.start button { flex: 1; }
+  .scope { display: flex; gap: 6px; margin-top: 10px; }
+  .scope button { flex: 1; font-size: 11px; }
   @keyframes pop { from { transform: scale(0.97); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   .card-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 11px; }
   .file { font-weight: 600; word-break: break-all; }
@@ -146,12 +150,15 @@ const script = `
       + "</div></section>";
   };
 
+  const heroTop = (branch) => '<div class="hero-top"><div class="branch">🌿 ' + esc(branch) + "</div>"
+    + '<button data-act="reload" title="Reload: sync with the branch you are on now">🔄 Reload</button></div>';
+
   const startCard = (st) => {
     const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
     const text = st.files
       ? "✅ No uncommitted changes. Everything on this branch is committed. Start when you want to review it."
       : "✅ This branch has no changes compared with " + esc(st.ref) + ".";
-    return '<section class="hero"><div class="branch">🌿 ' + esc(st.branch) + '</div><div class="vs">vs ' + esc(st.ref) + "</div>"
+    return '<section class="hero">' + heroTop(st.branch) + '<div class="vs">vs ' + esc(st.ref) + "</div>"
       + '<div class="chips"><span class="chip">📄 ' + plural(st.files, "file") + '</span><span class="chip">🧾 ' + plural(st.commits, "commit") + "</span>"
       + (st.ignored ? '<span class="chip muted">🏗 ' + st.ignored + " skipped files</span>" : "")
       + "</div></section>"
@@ -171,6 +178,15 @@ const script = `
       + '<span class="nums"><span class="add">+' + f.added + '</span> <span class="del">−' + f.removed + "</span></span></div>";
   };
 
+  const scopeRow = (sc) => sc
+    ? '<div class="scope" title="New: only what changed since you last explained each file. Whole branch: every change compared with the base branch.">'
+      + '<button class="' + (sc.whole ? "" : "primary") + '" data-act="scope" data-key="fresh">🆕 New since last explained (' + sc.fresh + ")</button>"
+      + '<button class="' + (sc.whole ? "primary" : "") + '" data-act="scope" data-key="whole">📚 Whole branch (' + sc.all + ")</button></div>"
+    : "";
+
+  const nothingNew = '<section class="card start"><p>✅ Nothing new since you last explained this branch. Every file is the same as when you read it.</p>'
+    + '<div class="actions"><button data-act="scope" data-key="whole">📚 Show whole branch</button></div></section>';
+
   const render = (s) => {
     clearInterval(thinkingTimer);
     if (s.empty) { app.innerHTML = '<div class="empty">🌱 ' + esc(s.empty) + "</div>"; return; }
@@ -179,17 +195,17 @@ const script = `
     const pct = t.hunks ? Math.round((t.understood / t.hunks) * 100) : 100;
     const [, icon, label] = LEVELS.find(([min]) => pct >= min);
     app.innerHTML =
-      '<section class="hero"><div class="branch">🌿 ' + esc(s.branch) + '</div><div class="vs">vs ' + esc(s.ref) + "</div>"
+      '<section class="hero">' + heroTop(s.branch) + '<div class="vs">vs ' + esc(s.ref) + "</div>"
       + '<div class="chips"><span class="chip">📄 ' + t.files + " files</span>"
       + '<span class="chip add">+' + t.added + '</span><span class="chip del">−' + t.removed + "</span>"
       + (s.ignored ? '<span class="chip muted" title="Skipped files (build output, lock files, Markdown, CSS) are hidden and not explained">🏗 ' + s.ignored + " skipped files</span>" : "")
-      + "</div></section>"
-      + '<section class="meter"><div class="meter-top"><span>' + icon + " " + label + "</span><b>" + pct + "%</b></div>"
+      + "</div>" + scopeRow(s.scope) + "</section>"
+      + (!s.files.length && s.scope && !s.scope.whole ? nothingNew : '<section class="meter"><div class="meter-top"><span>' + icon + " " + label + "</span><b>" + pct + "%</b></div>"
       + '<div class="bar"><div class="fill" style="width:' + pct + '%"></div></div>'
       + '<div class="meter-sub">' + t.understood + " / " + t.hunks + " changes understood</div>"
       + '<button class="primary" data-act="next">🎯 Next change</button></section>'
       + (s.current ? card(s.current) : '<section class="card hint">👆 Pick a file below, or press <b>Next change</b> to start.</section>')
-      + '<section class="files"><h3>Files</h3>' + s.files.map(fileRow).join("") + "</section>";
+      + '<section class="files"><h3>Files</h3>' + s.files.map(fileRow).join("") + "</section>");
 
     if (s.current && s.current.loading) {
       const el = app.querySelector(".explain .thinking-text");

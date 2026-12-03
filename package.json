@@ -2,7 +2,7 @@
   "name": "branch-explainer",
   "displayName": "Branch Explainer",
   "description": "See what your branch changed compared with the main branch, get every change explained in simple words by your local Claude Code, and track how much of it you understand.",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "publisher": "CodeWithBrain",
   "author": {
     "name": "Muhammad Umer"
@@ -60,7 +60,8 @@
       },
       {
         "command": "branchExplainer.refresh",
-        "title": "Branch Explainer: Refresh"
+        "title": "Branch Explainer: Reload",
+        "icon": "$(refresh)"
       },
       {
         "command": "branchExplainer.toggle",
@@ -152,6 +153,15 @@
           }
         }
       }
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "branchExplainer.refresh",
+          "when": "view == branchExplainer.panel",
+          "group": "navigation"
+        }
+      ]
     }
   },
   "repository": {

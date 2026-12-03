@@ -4,7 +4,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { gitRoot, gitDir, loadBranch, fileAtBase } = require("./branch");
+const { gitRoot, gitDir, loadBranch, fileAtBase, writeBlob, promoteExplained, sinceSeen } = require("./branch");
 const { panelHtml } = require("./panel");
 const { pagesFor, shotFile, captureShot } = require("./shots");
 
@@ -47,6 +47,7 @@ const repos = new Map();
 const pending = new Map();
 const progress = new Map();
 const timers = new Map();
+const watchers = [];
 let enabled = true;
 let claudePath = null;
 let currentRoot = null;
@@ -54,7 +55,7 @@ let selected = null;
 let view = null;
 
 const readStore = (storePath) => {
-  const empty = { explanations: {}, understood: {}, fileInfo: {}, started: {} };
+  const empty = { explanations: {}, understood: {}, fileInfo: {}, started: {}, explained: {}, seen: {} };
   if (!fs.existsSync(storePath)) return empty;
   try {
     const data = JSON.parse(fs.readFileSync(storePath, "utf8"));
@@ -77,6 +78,24 @@ const meter = (repo) => {
 // A branch with nothing uncommitted opens on a start card until its owner starts it, so a
 // finished branch does not greet them with its old changes.
 const isStarted = (repo) => Boolean(repo.data && (repo.data.uncommitted || repo.store.started[repo.data.branch]));
+
+const noteExplained = async (repo, file) => {
+  const { branch, head } = repo.data;
+  const explained = (repo.store.explained[branch] ??= {});
+  const mark = explained[file.rel];
+  if (mark && mark.blob === file.blob && mark.head === head) return;
+  if (!file.hunks.length || !file.hunks.every((h) => isCompiled(file.rel) || repo.store.explanations[h.key])) return;
+  const blob = file.deleted ? null : await writeBlob(repo.root, file.rel).catch(() => undefined);
+  if (blob !== file.blob) return;
+  explained[file.rel] = { blob, head };
+  saveStore(repo);
+};
+
+const showScope = (repo, whole) => {
+  repo.whole = whole;
+  repo.data.files = whole ? repo.data.all : repo.data.fresh;
+  render();
+};
 
 const startBranch = (repo) => {
   repo.store.started[repo.data.branch] = true;
@@ -171,9 +190,9 @@ const postState = () => {
     return;
   }
 
-  const { files, branch, ref, ignored, commits } = repo.data;
+  const { files, all, branch, ref, ignored, commits, narrowed } = repo.data;
   if (!isStarted(repo)) {
-    view.webview.postMessage({ type: "state", start: { branch, ref, ignored, commits, files: files.length } });
+    view.webview.postMessage({ type: "state", start: { branch, ref, ignored, commits, files: all.length } });
     return;
   }
   const { total, understood } = meter(repo);
@@ -186,6 +205,7 @@ const postState = () => {
     branch,
     ref,
     ignored,
+    scope: narrowed ? { whole: Boolean(repo.whole), all: all.length, fresh: repo.data.fresh.length } : null,
     totals: {
       files: files.length,
       added: files.reduce((n, f) => n + f.added, 0),
@@ -237,9 +257,14 @@ const reload = async (root) => {
   const repo = repos.get(root);
   try {
     const data = await loadBranch(root, { baseBranch: config().get("baseBranch"), ignore: config().get("ignore") });
-    data.files.forEach((file) => file.hunks.forEach((hunk) => { hunk.key = sha1(`${file.rel}\n${hunk.text}`); }));
-    repo.data = data;
+    const explained = (repo.store.explained[data.branch] ??= {});
+    const seen = (repo.store.seen[data.branch] ??= {});
+    if (promoteExplained(explained, seen, data.files, data.head)) saveStore(repo);
+    const fresh = await sinceSeen(root, data.files, seen);
+    [...data.files, ...fresh.files].forEach((file) => file.hunks.forEach((hunk) => { hunk.key = sha1(`${file.rel}\n${hunk.text}`); }));
+    repo.data = { ...data, all: data.files, fresh: fresh.files, narrowed: fresh.narrowed, files: repo.whole ? data.files : fresh.files };
     repo.error = null;
+    repo.data.files.forEach((file) => noteExplained(repo, file).catch(() => {}));
     if (data.uncommitted && !repo.store.started[data.branch]) {
       repo.store.started[data.branch] = true;
       saveStore(repo);
@@ -256,12 +281,28 @@ const scheduleReload = (root) => {
   timers.set(root, setTimeout(() => reload(root), RELOAD_DELAY_MS));
 };
 
+// A checkout, commit or stage from the terminal saves no editor file, so watch git itself:
+// HEAD changes on a branch switch, index on a commit or stage.
+const watchGit = (root, dir) => {
+  try {
+    const watcher = fs.watch(dir, (event, name) => {
+      if (!name || /^(HEAD|index)$/.test(name)) scheduleReload(root);
+    });
+    watcher.on("error", () => {});
+    watchers.push(watcher);
+  } catch {
+    // The window-focus and save reloads still apply.
+  }
+};
+
 const repoForDir = async (dir) => {
   const root = await gitRoot(dir).catch(() => null);
   if (!root) return null;
   if (!repos.has(root)) {
-    const storePath = path.join(await gitDir(root), "branch-explainer.json");
+    const dir = await gitDir(root);
+    const storePath = path.join(dir, "branch-explainer.json");
     repos.set(root, { root, storePath, store: readStore(storePath), data: null, error: null });
+    watchGit(root, dir);
     await reload(root);
   }
   return repos.get(root);
@@ -344,6 +385,7 @@ const explain = (repo, file, hunk) => {
         repo.store.explanations[hunk.key] = text;
         saveStore(repo);
         progress.delete(hunk.key);
+        noteExplained(repo, file).catch(() => {});
         return text;
       }, (error) => {
         progress.set(hunk.key, { error: error.message });
@@ -488,7 +530,9 @@ const openShot = () => {
 
 const onMessage = (message) => {
   if (message.type === "ready") postState();
+  if (message.type === "reload") repos.forEach((_, root) => reload(root));
   if (message.type === "start" && repos.get(currentRoot)?.data) startBranch(repos.get(currentRoot));
+  if (message.type === "scope" && repos.get(currentRoot)?.data) showScope(repos.get(currentRoot), message.key === "whole");
   if (message.type === "switch") {
     vscode.commands.executeCommand("git.checkout").then(() => repos.forEach((_, root) => scheduleReload(root)), () => {});
   }
@@ -616,4 +660,4 @@ const activate = async (context) => {
   await onActiveEditor(vscode.window.activeTextEditor);
 };
 
-module.exports = { activate, deactivate: () => {} };
+module.exports = { activate, deactivate: () => watchers.forEach((watcher) => watcher.close()) };

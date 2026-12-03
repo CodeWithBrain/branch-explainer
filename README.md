@@ -27,6 +27,7 @@ To run it from source instead, build it with `npx @vscode/vsce package`, then us
 3. If everything on the branch is already committed, the panel opens on a start card: press **▶ Explain this branch**, or **🔀 Switch branch** to pick another one. Uncommitted files are marked ✏️ and listed first.
 4. Press **🎯 Next change**. The file opens at the change, and the panel shows **About this file**, a mini diff and the explanation.
 5. Press **✅ Mark as understood**, then **🎯 Next change** or **⏭ Next file**.
+6. Come back after more work (review fixes, a new commit): the panel opens on **🆕 New since last explained**. A file you had explained in full shows only what changed in it since then, and a file that has not changed since is left out. Press **📚 Whole branch** to see every change again.
 
 Explanations and your marks are saved in `.git/branch-explainer.json` in your repo, which git never commits. Each change is explained once; the next time it opens instantly.
 

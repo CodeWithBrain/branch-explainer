@@ -69,13 +69,14 @@ const loadBranch = async (root, { baseBranch, ignore }) => {
   const keep = ["--", ".", ...ignore.map((glob) => `:(exclude,glob)${glob}`)];
   const diff = ["diff", "--no-color", "--no-ext-diff", "--no-renames"];
 
-  const [allStat, diffText, allUntracked, keptUntracked, dirtyText, commits] = await Promise.all([
+  const [allStat, diffText, allUntracked, keptUntracked, dirtyText, commits, head] = await Promise.all([
     git([...diff, "--numstat", base], root),
     git([...diff, "-U3", base, ...keep], root),
     git(["ls-files", "--others", "--exclude-standard"], root),
     git(["ls-files", "--others", "--exclude-standard", ...keep], root),
     git(["diff", "--name-only", "--no-renames", "HEAD", ...keep], root).catch(() => ""),
     git(["rev-list", "--count", `${base}..HEAD`], root),
+    git(["rev-parse", "HEAD"], root),
   ]);
 
   const tracked = splitByFile(diffText).map(({ rel, deleted, text }) =>
@@ -88,10 +89,46 @@ const loadBranch = async (root, { baseBranch, ignore }) => {
     .sort((a, b) => b.uncommitted - a.uncommitted || a.rel.localeCompare(b.rel));
   const ignored = lines(allStat).length + lines(allUntracked).length - files.length;
   const uncommitted = files.filter((file) => file.uncommitted).length;
+  const present = files.filter((file) => !file.deleted).map((file) => file.rel);
+  const blobs = present.length ? lines(await git(["hash-object", "--", ...present], root)) : [];
+  const blobOf = new Map(present.map((rel, i) => [rel, blobs[i]]));
+  files.forEach((file) => { file.blob = blobOf.get(file.rel) ?? null; });
 
-  return { branch, ref, base, files, ignored, commits: Number(commits.trim()), uncommitted };
+  return { branch, ref, base, head: head.trim(), files, ignored, commits: Number(commits.trim()), uncommitted };
+};
+
+const writeBlob = async (root, rel) => (await git(["hash-object", "-w", "--", rel], root)).trim();
+
+// A file explained in full is remembered by its content. Once the branch moves on (the file
+// changes again, or a new commit lands), that content becomes the file's "seen" version.
+const promoteExplained = (explained, seen, files, head) => {
+  let changed = false;
+  for (const file of files) {
+    const mark = explained[file.rel];
+    if (!mark || (mark.blob === file.blob && mark.head === head)) continue;
+    seen[file.rel] = mark.blob;
+    delete explained[file.rel];
+    changed = true;
+  }
+  return changed;
+};
+
+// Narrows each file to what changed since its seen version; files with nothing new drop out.
+const sinceSeen = async (root, files, seen) => {
+  const narrowed = files.some((file) => file.rel in seen);
+  const fresh = await Promise.all(files.map(async (file) => {
+    if (!(file.rel in seen)) return file;
+    if (seen[file.rel] === file.blob) return null;
+    if (file.deleted || !seen[file.rel]) return file;
+    const blob = await writeBlob(root, file.rel).catch(() => null);
+    const text = blob && (await git(["diff", "--no-color", "--no-ext-diff", "-U3", seen[file.rel], blob], root).catch(() => null));
+    if (text === null) return file;
+    const hunks = parseDiff(text).map(withRange);
+    return hunks.length ? { ...summarise(file.rel, false, hunks), uncommitted: file.uncommitted, blob } : null;
+  }));
+  return { files: fresh.filter(Boolean), narrowed };
 };
 
 const fileAtBase = (root, base, rel) => git(["show", `${base}:${rel}`], root);
 
-module.exports = { gitRoot, gitDir, loadBranch, fileAtBase };
+module.exports = { gitRoot, gitDir, loadBranch, fileAtBase, writeBlob, promoteExplained, sinceSeen };
