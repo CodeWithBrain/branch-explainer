@@ -62,6 +62,15 @@ const css = `
   .fileinfo ul { margin: 0; padding-left: 18px; }
   .fileinfo code { font-family: var(--vscode-editor-font-family); background: var(--vscode-textCodeBlock-background); padding: 0 3px; border-radius: 3px; }
   .actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .quiz { margin-top: 10px; padding: 10px; border-radius: 8px; border: 1px dashed var(--vscode-panel-border); }
+  .quiz .q { font-weight: 600; margin-bottom: 8px; line-height: 1.4; }
+  .quiz .opt { display: block; width: 100%; text-align: left; margin-bottom: 6px; line-height: 1.4; }
+  .quiz .opt.right { border-color: var(--add); color: var(--add); }
+  .quiz .opt.wrong { border-color: var(--del); color: var(--del); }
+  .quiz .opt:disabled { cursor: default; filter: none; }
+  .verdict { margin: 4px 0 6px; line-height: 1.5; }
+  .foot { text-align: center; margin-top: 6px; }
+  .foot button { font-size: 11px; background: transparent; opacity: 0.75; }
   h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.7; }
   .file-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
   .file-row:hover { background: var(--vscode-list-hoverBackground); }
@@ -132,6 +141,23 @@ const script = `
     return img + '<div class="actions live">' + links + "</div>";
   };
 
+  const quizBlock = (c) => {
+    const z = c.quiz;
+    if (!z) return "";
+    if (z.loading) return '<div class="quiz"><div class="thinking"><span class="dots"><i></i><i></i><i></i></span><span>Writing a question… 🎯</span></div></div>';
+    if (z.error) return '<div class="quiz"><div class="error">😵 ' + esc(z.error) + '</div><div class="actions"><button data-act="quizAgain" data-key="' + c.key + '">🔁 Try again</button></div></div>';
+    const answered = z.picked !== null;
+    const opts = z.options.map((o, i) => {
+      const cls = !answered ? "" : i === z.answer ? "right" : i === z.picked ? "wrong" : "";
+      return '<button class="opt ' + cls + '" data-act="pick" data-key="' + c.key + '" data-index="' + i + '"' + (answered ? " disabled" : "") + ">" + inline(o) + "</button>";
+    }).join("");
+    const verdict = !answered ? ""
+      : '<div class="verdict">' + (z.picked === z.answer ? "🎉 <b>Right!</b> Marked as understood. " : "🤔 <b>Not quite.</b> ") + inline(z.why || "") + "</div>"
+        + '<div class="actions"><button data-act="quizAgain" data-key="' + c.key + '">🔁 Another question</button></div>'
+        + '<div class="meter-sub">The question is written by AI and can be wrong; trust the code.</div>';
+    return '<div class="quiz"><div class="q">🎯 ' + inline(z.q) + "</div>" + opts + verdict + "</div>";
+  };
+
   const card = (c) => {
     const body = c.loading
       ? '<div class="thinking"><span class="dots"><i></i><i></i><i></i></span><span class="thinking-text">' + THINKING[0] + "</span></div>"
@@ -143,8 +169,10 @@ const script = `
       + fileInfo(c.fileInfo || {})
       + '<div class="diff">' + renderDiff(c.diff) + "</div>"
       + '<div class="explain">' + body + "</div>"
+      + quizBlock(c)
       + '<div class="actions">'
       + '<button class="' + (c.understood ? "" : "primary") + '" data-act="understood" data-key="' + c.key + '">' + (c.understood ? "↩️ Undo" : "✅ Mark as understood") + "</button>"
+      + (c.explanation && !c.quiz ? '<button data-act="quiz" data-key="' + c.key + '">🎯 Quiz me</button>' : "")
       + '<button data-act="again" data-key="' + c.key + '">🔄 Explain again</button>'
       + '<button data-act="nextFile">⏭ Next file</button>'
       + "</div></section>";
@@ -187,10 +215,12 @@ const script = `
   const nothingNew = '<section class="card start"><p>✅ Nothing new since you last explained this branch. Every file is the same as when you read it.</p>'
     + '<div class="actions"><button data-act="scope" data-key="whole">📚 Show whole branch</button></div></section>';
 
+  const bugFoot = '<div class="foot"><button data-act="bug" title="Opens a new GitHub issue with your editor and extension version filled in">🐞 Report a bug</button></div>';
+
   const render = (s) => {
     clearInterval(thinkingTimer);
     if (s.empty) { app.innerHTML = '<div class="empty">🌱 ' + esc(s.empty) + "</div>"; return; }
-    if (s.start) { app.innerHTML = startCard(s.start); return; }
+    if (s.start) { app.innerHTML = startCard(s.start) + bugFoot; return; }
     const t = s.totals;
     const pct = t.hunks ? Math.round((t.understood / t.hunks) * 100) : 100;
     const [, icon, label] = LEVELS.find(([min]) => pct >= min);
@@ -205,7 +235,8 @@ const script = `
       + '<div class="meter-sub">' + t.understood + " / " + t.hunks + " changes understood</div>"
       + '<button class="primary" data-act="next">🎯 Next change</button></section>'
       + (s.current ? card(s.current) : '<section class="card hint">👆 Pick a file below, or press <b>Next change</b> to start.</section>')
-      + '<section class="files"><h3>Files</h3>' + s.files.map(fileRow).join("") + "</section>");
+      + '<section class="files"><h3>Files</h3>' + s.files.map(fileRow).join("") + "</section>")
+      + bugFoot;
 
     if (s.current && s.current.loading) {
       const el = app.querySelector(".explain .thinking-text");
@@ -230,7 +261,7 @@ const script = `
 
   app.addEventListener("click", (e) => {
     const el = e.target.closest("[data-act]");
-    if (el) vscode.postMessage({ type: el.dataset.act, key: el.dataset.key, rel: el.dataset.rel, path: el.dataset.path });
+    if (el) vscode.postMessage({ type: el.dataset.act, key: el.dataset.key, rel: el.dataset.rel, path: el.dataset.path, index: el.dataset.index });
   });
   window.addEventListener("message", (e) => {
     if (e.data.type === "state") render(e.data);

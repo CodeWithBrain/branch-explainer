@@ -7,6 +7,8 @@ const path = require("path");
 const { gitRoot, gitDir, loadBranch, fileAtBase, writeBlob, promoteExplained, sinceSeen } = require("./branch");
 const { panelHtml } = require("./panel");
 const { pagesFor, shotFile, captureShot } = require("./shots");
+const { parseQuiz, shuffleQuiz, bugReportUrl } = require("./quiz");
+const manifest = require("./package.json");
 
 const MAX_LINES_SENT = 400;
 const FILE_LINES_SENT = 200;
@@ -55,7 +57,7 @@ let selected = null;
 let view = null;
 
 const readStore = (storePath) => {
-  const empty = { explanations: {}, understood: {}, fileInfo: {}, started: {}, explained: {}, seen: {} };
+  const empty = { explanations: {}, understood: {}, fileInfo: {}, started: {}, explained: {}, seen: {}, quizzes: {} };
   if (!fs.existsSync(storePath)) return empty;
   try {
     const data = JSON.parse(fs.readFileSync(storePath, "utf8"));
@@ -235,6 +237,7 @@ const postState = () => {
       loading: Boolean(state.loading),
       error: state.error ?? null,
       understood: Boolean(repo.store.understood[sel.hunk.key]),
+      quiz: quizView(repo, sel.hunk),
       position: sel.file.hunks.indexOf(sel.hunk) + 1,
       of: sel.file.hunks.length,
       fileInfo: {
@@ -335,6 +338,14 @@ const askClaude = (rel, hunkText) => runClaude([
   "what the new code does, why it is likely there, and what the removed code used to do. Under 90 words. Output nothing else.",
 ].join(" "), firstLines(hunkText, MAX_LINES_SENT));
 
+const askQuiz = (rel, hunkText) => runClaude([
+  `A developer has just read an explanation of one change from ${rel}, given below as a git diff hunk.`,
+  `Write one multiple-choice question, in ${config().get("language")}, that checks whether they understood what the change does or why.`,
+  "Ask in plain words what the change does or why it is there. Do not ask them to compute values or recall names or line numbers.",
+  "Give 3 short options with exactly one correct, and check that the option you mark as correct really is.",
+  'Output only JSON, nothing else: {"q": "the question", "options": ["a", "b", "c"], "answer": index of the correct option from 0, "why": "one sentence on why it is correct"}.',
+].join(" "), firstLines(hunkText, MAX_LINES_SENT));
+
 const askFileInfo = (rel, content) => runClaude([
   `A developer wants to understand a file in their project: ${rel}. Its first lines are below.`,
   `Answer in ${config().get("language")}, in simple, clear words that a junior developer can follow.`,
@@ -399,6 +410,68 @@ const explain = (repo, file, hunk) => {
   }
   return pending.get(hunk.key);
 };
+
+const quizKey = (hunk) => `quiz:${hunk.key}`;
+
+// The answer stays on this side until the developer picks an option.
+const quizView = (repo, hunk) => {
+  const quiz = repo.store.quizzes[hunk.key];
+  const state = progress.get(quizKey(hunk)) ?? {};
+  if (!quiz) return state.loading || state.error ? { loading: Boolean(state.loading), error: state.error ?? null } : null;
+  const answered = quiz.picked !== undefined;
+  return {
+    q: quiz.q,
+    options: quiz.options,
+    picked: answered ? quiz.picked : null,
+    answer: answered ? quiz.answer : null,
+    why: answered ? quiz.why : null,
+  };
+};
+
+const makeQuiz = (repo, file, hunk) => {
+  const key = quizKey(hunk);
+  if (isCompiled(file.rel) || repo.store.quizzes[hunk.key] || pending.has(key)) return;
+  progress.set(key, { loading: true });
+  postState();
+  const job = askQuiz(file.rel, hunk.text)
+    .then((text) => shuffleQuiz(parseQuiz(text)))
+    .then((quiz) => {
+      repo.store.quizzes[hunk.key] = quiz;
+      saveStore(repo);
+      progress.delete(key);
+    }, (error) => progress.set(key, { error: error.message }))
+    .finally(() => {
+      pending.delete(key);
+      postState();
+    });
+  pending.set(key, job);
+};
+
+const quizMe = (key, fresh) => {
+  const found = selected && find(selected.root, selected.rel, key);
+  if (!found) return;
+  if (fresh) delete found.repo.store.quizzes[key];
+  progress.delete(quizKey(found.hunk));
+  makeQuiz(found.repo, found.file, found.hunk);
+};
+
+// A right answer counts as understanding the change, so it fills the meter.
+const pickAnswer = (key, index) => {
+  const repo = repos.get(currentRoot);
+  const quiz = repo?.store.quizzes[key];
+  if (!quiz || quiz.picked !== undefined || !quiz.options[index]) return;
+  quiz.picked = index;
+  saveStore(repo);
+  if (index === quiz.answer && !repo.store.understood[key]) toggleUnderstood(key);
+  else render();
+};
+
+const reportBug = () => vscode.env.openExternal(vscode.Uri.parse(bugReportUrl(manifest.bugs.url, {
+  version: manifest.version,
+  editor: vscode.env.appName,
+  editorVersion: vscode.version,
+  platform: `${process.platform} ${os.release()}`,
+})));
 
 const fileInfoKey = (file) => `file:${file.rel}`;
 
@@ -543,6 +616,10 @@ const onMessage = (message) => {
   if (message.type === "open") openFile(message.rel);
   if (message.type === "understood") toggleUnderstood(message.key);
   if (message.type === "again") explainAgain(message.key);
+  if (message.type === "quiz") quizMe(message.key, false);
+  if (message.type === "quizAgain") quizMe(message.key, true);
+  if (message.type === "pick") pickAnswer(message.key, Number(message.index));
+  if (message.type === "bug") reportBug();
 };
 
 const provideHover = async (document, position) => {
@@ -646,6 +723,7 @@ const activate = async (context) => {
     vscode.commands.registerCommand("branchExplainer.nextFile", nextFile),
     vscode.commands.registerCommand("branchExplainer.refresh", () => repos.forEach((_, root) => reload(root))),
     vscode.commands.registerCommand("branchExplainer.explainFile", explainFile),
+    vscode.commands.registerCommand("branchExplainer.reportBug", reportBug),
     vscode.commands.registerCommand("branchExplainer.toggle", () => {
       enabled = !enabled;
       render();

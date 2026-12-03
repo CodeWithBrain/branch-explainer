@@ -26,7 +26,7 @@ To run it from source instead, build it with `npx @vscode/vsce package`, then us
 2. The status bar shows the branch, how many files changed, `+added −removed` lines and your 🧠 %. Click it, or the 💡 icon in the activity bar, to open the **My Branch** panel.
 3. If everything on the branch is already committed, the panel opens on a start card: press **▶ Explain this branch**, or **🔀 Switch branch** to pick another one. Uncommitted files are marked ✏️ and listed first.
 4. Press **🎯 Next change**. The file opens at the change, and the panel shows **About this file**, a mini diff and the explanation.
-5. Press **✅ Mark as understood**, then **🎯 Next change** or **⏭ Next file**.
+5. Press **✅ Mark as understood**, or **🎯 Quiz me** to answer one question about the change: a right answer marks it as understood. Then press **🎯 Next change** or **⏭ Next file**.
 6. Come back after more work (review fixes, a new commit): the panel opens on **🆕 New since last explained**. A file you had explained in full shows only what changed in it since then, and a file that has not changed since is left out. Press **📚 Whole branch** to see every change again.
 
 Explanations and your marks are saved in `.git/branch-explainer.json` in your repo, which git never commits. Each change is explained once; the next time it opens instantly.
@@ -64,14 +64,15 @@ The preview opens the first page at phone width. If the changed element is not f
 
 ## What is sent to Claude
 
-Only the lines of the change you open (plus 3 lines around them), or the first 200 lines of a file for **About this file**, and the file path. They go through your own Claude Code CLI with all tools turned off. Nothing is sent anywhere else.
+Only the lines of the change you open (plus 3 lines around them, also for **Quiz me**), or the first 200 lines of a file for **About this file**, and the file path. They go through your own Claude Code CLI with all tools turned off. Nothing is sent anywhere else.
 
 ## Commands
 
 - **Branch Explainer: Next Change** / **Next File**
 - **Branch Explainer: Explain All Changes in This File**
-- **Branch Explainer: Refresh** (it also refreshes on save and when the window gets focus)
+- **Branch Explainer: Reload** (also the 🔄 button in the panel; it reloads by itself on save, on a branch switch or commit, and when the window gets focus)
 - **Branch Explainer: Toggle Highlights**
+- **Branch Explainer: Report a Bug** (also 🐞 at the bottom of the panel): opens a GitHub issue with your extension and editor version filled in
 
 ## Development
 
