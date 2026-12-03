@@ -2,7 +2,7 @@
   "name": "branch-explainer",
   "displayName": "Branch Explainer",
   "description": "See what your branch changed compared with the main branch, get every change explained in simple words by your local Claude Code, and track how much of it you understand.",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "publisher": "CodeWithBrain",
   "author": {
     "name": "Muhammad Umer"
@@ -10,7 +10,7 @@
   "license": "MIT",
   "icon": "media/icon.png",
   "galleryBanner": {
-    "color": "#2B0A3D",
+    "color": "#000000",
     "theme": "dark"
   },
   "engines": {
