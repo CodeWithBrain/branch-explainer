@@ -70,7 +70,7 @@ const css = `
   .quiz .opt:disabled { cursor: default; filter: none; }
   .verdict { margin: 4px 0 6px; line-height: 1.5; }
   .foot { text-align: center; margin-top: 6px; }
-  .foot button { font-size: 11px; background: transparent; opacity: 0.75; }
+  .foot button { font-size: 11px; background: transparent; color: var(--vscode-foreground); border-color: var(--vscode-panel-border); opacity: 0.8; }
   h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.7; }
   .file-row { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
   .file-row:hover { background: var(--vscode-list-hoverBackground); }
