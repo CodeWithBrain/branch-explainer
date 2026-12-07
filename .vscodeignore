@@ -2,3 +2,4 @@ test/**
 *.vsix
 dist/**
 .gitignore
+media/demo.gif

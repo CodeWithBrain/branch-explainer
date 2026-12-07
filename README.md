@@ -2,6 +2,8 @@
 
 A VS Code / Cursor extension that helps you understand your own branch before you open a pull request.
 
+![Branch Explainer: each change on your branch is highlighted, explained in simple words in the panel, and checked with a one-question quiz](media/demo.gif)
+
 - **See your changes.** Lines your branch added (compared with the main branch) are highlighted green; a red line marks where code was removed. Committed and uncommitted changes both count.
 - **Get each change explained.** Hover a changed line, or click **💡 Explain** above it, for a short explanation in simple words, written by your own Claude Code.
 - **Know every file.** The panel tells you what each changed file is for and why it exists.
